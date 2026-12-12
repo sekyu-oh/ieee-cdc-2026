@@ -4,6 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IEEE CDC 2026 · Honolulu Program &amp; Korean Archive</title>
+<!-- Google Analytics 4 (GA4) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-RDMGX734Q0"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  if (location.protocol !== 'file:') {
+    gtag('js', new Date());
+    gtag('config', 'G-RDMGX734Q0');
+  }
+  function trackEvent(name, params) {
+    if (location.protocol === 'file:' || typeof window.gtag !== 'function') return;
+    try { window.gtag('event', name, params || {}); } catch (e) {}
+  }
+</script>
 <meta name="theme-color" content="#004B79">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -1394,8 +1408,11 @@ function toggleStar(pid, ev) {
   if (ev) ev.stopPropagation();
   const wasReaderOpen = Boolean(document.querySelector('#readerContent .orig-abs[open]'));
   const wasDrawerOpen = Boolean(document.querySelector('#paperReaderDrawerBody .orig-abs[open]'));
-  if (stars.has(pid)) stars.delete(pid);
-  else stars.add(pid);
+  const added = !stars.has(pid);
+  if (added) stars.add(pid);
+  else stars.delete(pid);
+  const sp = PAPERS_BY_ID[pid];
+  if (sp) trackEvent('favorite_toggle', { action: added ? 'add' : 'remove', paper_code: sp.c, total_favorites: stars.size });
   saveStars();
   updateStarHeader();
   renderCurrentView();
@@ -1771,8 +1788,12 @@ function selectPaper(pid, openMobile = true) {
   selectedPaperId = pid;
   document.querySelectorAll('.list-row').forEach(r => r.classList.toggle('selected', r.dataset.pid === pid));
   renderReader();
-  if (openMobile && window.innerWidth <= 859) {
-    document.getElementById('readerPane').classList.add('mobile-open');
+  if (openMobile) {
+    const p = PAPERS_BY_ID[pid];
+    if (p) trackEvent('paper_view', { paper_code: p.c, session_code: p.sc, session_type: p.st, source: 'explorer' });
+    if (window.innerWidth <= 859) {
+      document.getElementById('readerPane').classList.add('mobile-open');
+    }
   }
 }
 
@@ -2015,6 +2036,7 @@ function openTagView(tagId) {
 function openPaperReaderDrawer(pid) {
   const p = PAPERS_BY_ID[pid];
   if (!p) return;
+  trackEvent('paper_view', { paper_code: p.c, session_code: p.sc, session_type: p.st, source: 'drawer' });
   lastDrawerTrigger = document.activeElement;
   drawerPaperId = pid;
   document.getElementById('paperDrawerTitle').innerHTML = `<span class="mono">${esc(p.c)}</span> · ${esc(p._ko.koTitle || p.tt)}`;
@@ -2098,8 +2120,11 @@ function clearTagViewSelection() {
   renderTagsView();
 }
 function toggleTagViewItem(tid) {
-  if (tagViewSelected.has(tid)) tagViewSelected.delete(tid);
-  else tagViewSelected.add(tid);
+  const adding = !tagViewSelected.has(tid);
+  if (adding) {
+    tagViewSelected.add(tid);
+    trackEvent('tag_select', { tag_id: tid, tag_name: TAG_BY_ID[tid]?.name || tid });
+  } else tagViewSelected.delete(tid);
   tagViewLimit = 100;
   renderTagsView();
 }
@@ -2450,7 +2475,9 @@ function openSessionDrawer(sc) {
   const hasFilter = hasSearch || Boolean(ttTag);
 
   const sd = document.getElementById('sessionDrawer');
+  const wasOpen = sd.classList.contains('open') && sd.dataset.sc === sc;
   sd.dataset.sc = sc;
+  if (!wasOpen) trackEvent('session_view', { session_code: s.c, session_type: s.t });
   document.getElementById('sessionDrawerTitle').innerHTML = `<span class="badge ${tm.cls}" data-tip="${esc(tm.tip)}">${tm.short}</span> <span class="mono">${esc(s.c)}</span> · ${esc(s.tt)}`;
   document.getElementById('sessionDrawerBody').innerHTML = `
     <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:6px;padding:9px 11px;font-size:12px;margin-bottom:12px;">
@@ -2833,6 +2860,7 @@ function exportICS() {
   const a = document.createElement('a');
   a.href = url; a.download = 'IEEE_CDC_2026_Schedule.ics'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  trackEvent('export_ics', { item_count: list.length });
   toast(`${list.length}개 일정을 .ics로 저장했습니다.`);
 }
 
@@ -2849,7 +2877,9 @@ function closeDrawers() {
 }
 
 function switchTab(tab) {
+  const prevTab = document.querySelector('.nav-tab.active')?.dataset.tab;
   closeAllPopovers();
+  if (prevTab && prevTab !== tab) trackEvent('tab_switch', { tab_name: tab });
   document.querySelectorAll('.nav-tab').forEach(b => {
     const on = b.dataset.tab === tab;
     b.classList.toggle('active', on);
@@ -2993,7 +3023,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const gs = document.getElementById('globalSearch');
   const cs = document.getElementById('clearSearchBtn');
-  let sTimer;
+  let sTimer, gaSearchTimer;
   const dispatchSearch = () => {
     syncSearchState(gs.value);
     flt.limit = 80;
@@ -3005,6 +3035,11 @@ window.addEventListener('DOMContentLoaded', () => {
       switchTab('explorer');
       toast('전체 발표에서 검색 결과를 표시합니다.');
     } else renderCalendar();
+    clearTimeout(gaSearchTimer);
+    const qTrim = gs.value.trim();
+    if (qTrim.length >= 2) {
+      gaSearchTimer = setTimeout(() => trackEvent('search', { search_term: qTrim }), 1200);
+    }
   };
   gs.oninput = () => {
     cs.classList.toggle('show', gs.value.length > 0);
