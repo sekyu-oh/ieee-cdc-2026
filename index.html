@@ -713,8 +713,13 @@ details.orig-abs summary:hover { color: var(--text); }
   position: sticky; top: 0; z-index: 6; background: rgba(255,255,255,0.96); backdrop-filter: blur(6px);
   border-bottom: 1px solid var(--border); padding: 10px 18px;
 }
+.tag-hdr-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tag-hdr-sel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.tag-hdr-details { display: contents; }
+.tag-hdr-ctrl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pop-btn.mob-tag-hdr-btn { display: none; }
 .tag-co-bar {
-  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex-basis: 100%;
   margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--muted);
 }
 .tag-cards-wrap {
@@ -820,7 +825,11 @@ details.orig-abs summary:hover { color: var(--text); }
   .tag-sidebar { display: none; max-height: 52vh; border-right: none; border-bottom: 1px solid var(--border); flex-shrink: 0; }
   .tag-sidebar.mob-open { display: flex; }
   .tag-main { flex: 1; min-height: 0; width: 100%; }
-  .tag-main-hdr { padding: 9px 10px; }
+  .tag-main-hdr { position: static; padding: 8px 10px; }
+  .pop-btn.mob-tag-hdr-btn { display: inline-flex; flex-shrink: 0; }
+  .tag-hdr-details { display: none; width: 100%; flex-direction: column; gap: 7px; padding-top: 8px; margin-top: 7px; border-top: 1px dashed var(--border); }
+  .tag-hdr-details.open { display: flex; }
+  .tag-hdr-details .tag-co-bar { margin-top: 2px; padding-top: 7px; }
   .tag-cards-wrap { padding: 10px 10px 28px; }
 
   .splitter { display: none; }
@@ -2119,6 +2128,8 @@ function sendTagToTimetable(tid) {
   switchTab('timetable');
 }
 
+let tagHdrMobOpen = false;
+
 function renderTagsView() {
   // 1. Match papers (search basePool without TAGs, then day/slot breakdown, then final matched)
   const parsed = parseSearchQuery(flt.q);
@@ -2177,37 +2188,43 @@ function renderTagsView() {
       }).join(' ')
     : '<span style="font-weight:700;font-size:13px;">전체 논문 (왼쪽에서 TAG를 선택하세요)</span>';
 
+  const hdrActiveCnt = (tagViewDay ? 1 : 0) + (tagViewSlot ? 1 : 0);
   hdrEl.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+    <div class="tag-hdr-row">
+      <div class="tag-hdr-sel">
         ${selChips}
-        <span class="mono" style="font-weight:700;font-size:13px;color:var(--text);margin-left:4px;">${matched.length.toLocaleString()}편</span>
+        <span class="mono" style="font-weight:700;font-size:13px;color:var(--text);margin-left:2px;">${matched.length.toLocaleString()}편</span>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <div class="seg-day">
-          <button class="${tagViewDay===0?'active':''}" onclick="tagViewDay=0;renderTagsView()">전체</button>
-          ${DAYS.map(x => `<button class="${tagViewDay===x.d?'active':''}" onclick="tagViewDay=${x.d};renderTagsView()">${x.short} <span class="mono" style="opacity:.8">${dayCnt[x.d]}</span></button>`).join('')}
+      <button type="button" class="pop-btn mob-tag-hdr-btn ${tagHdrMobOpen || hdrActiveCnt ? 'active' : ''}" onclick="tagHdrMobOpen=!tagHdrMobOpen;renderTagsView()" aria-expanded="${tagHdrMobOpen ? 'true' : 'false'}">
+        ${tagHdrMobOpen ? '필터·연관태그 접기 ▴' : `필터·연관태그${hdrActiveCnt ? ` (${hdrActiveCnt})` : ''} ▾`}
+      </button>
+      <div class="tag-hdr-details ${tagHdrMobOpen ? 'open' : ''}">
+        <div class="tag-hdr-ctrl">
+          <div class="seg-day">
+            <button class="${tagViewDay===0?'active':''}" onclick="tagViewDay=0;renderTagsView()">전체</button>
+            ${DAYS.map(x => `<button class="${tagViewDay===x.d?'active':''}" onclick="tagViewDay=${x.d};renderTagsView()">${x.short} <span class="mono" style="opacity:.8">${dayCnt[x.d]}</span></button>`).join('')}
+          </div>
+          <div class="seg-day">
+            <button class="${tagViewSlot===''?'active':''}" onclick="tagViewSlot='';renderTagsView()" title="전체 시간대">전시간</button>
+            ${TIME_SLOTS.map(s => `<button class="${tagViewSlot===s.id?'active':''}" onclick="tagViewSlot='${s.id}';renderTagsView()" title="${s.short} · HST ${s.hst} / KST 익일 ${s.kst}">${s.short} <span class="mono" style="opacity:.8">${slotCnt[s.id]}</span></button>`).join('')}
+          </div>
+          <select class="mini-select" onchange="tagViewSort=this.value;renderTagsView()">
+            <option value="time" ${tagViewSort==='time'?'selected':''}>시간순</option>
+            <option value="code" ${tagViewSort==='code'?'selected':''}>세션코드순</option>
+            <option value="type" ${tagViewSort==='type'?'selected':''}>세션유형순</option>
+          </select>
+          ${selArr.length ? `<button class="pill-btn" style="height:26px;font-size:11.5px;" onclick="sendTagToTimetable('${selArr[0]}')">세션 시간표에서 보기 ↗</button>` : ''}
+          <button class="pill-btn" style="height:26px;font-size:11.5px;" onclick="sendTagsToExplorer()">전체 발표에서 보기 ↗</button>
         </div>
-        <div class="seg-day">
-          <button class="${tagViewSlot===''?'active':''}" onclick="tagViewSlot='';renderTagsView()" title="전체 시간대">전시간</button>
-          ${TIME_SLOTS.map(s => `<button class="${tagViewSlot===s.id?'active':''}" onclick="tagViewSlot='${s.id}';renderTagsView()" title="${s.short} · HST ${s.hst} / KST 익일 ${s.kst}">${s.short} <span class="mono" style="opacity:.8">${slotCnt[s.id]}</span></button>`).join('')}
-        </div>
-        <select class="mini-select" onchange="tagViewSort=this.value;renderTagsView()">
-          <option value="time" ${tagViewSort==='time'?'selected':''}>시간순</option>
-          <option value="code" ${tagViewSort==='code'?'selected':''}>세션코드순</option>
-          <option value="type" ${tagViewSort==='type'?'selected':''}>세션유형순</option>
-        </select>
-        ${selArr.length ? `<button class="pill-btn" style="height:26px;font-size:11.5px;" onclick="sendTagToTimetable('${selArr[0]}')">세션 시간표에서 보기 ↗</button>` : ''}
-        <button class="pill-btn" style="height:26px;font-size:11.5px;" onclick="sendTagsToExplorer()">전체 발표에서 보기 ↗</button>
+        ${coTop.length ? `<div class="tag-co-bar">
+          <span style="font-weight:600;">함께 등장하는 TAG:</span>
+          ${coTop.map(([tid, cnt]) => {
+            const t = TAG_BY_ID[tid];
+            return `<button class="kw-chip" onclick="toggleTagViewItem('${tid}')">+ #${esc(t?.name || tid)} <span class="mono">${cnt}</span></button>`;
+          }).join('')}
+        </div>` : ''}
       </div>
     </div>
-    ${coTop.length ? `<div class="tag-co-bar">
-      <span style="font-weight:600;">함께 등장하는 TAG:</span>
-      ${coTop.map(([tid, cnt]) => {
-        const t = TAG_BY_ID[tid];
-        return `<button class="kw-chip" onclick="toggleTagViewItem('${tid}')">+ #${esc(t?.name || tid)} <span class="mono">${cnt}</span></button>`;
-      }).join('')}
-    </div>` : ''}
   `;
 
   // 4. Cards
