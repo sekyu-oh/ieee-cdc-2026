@@ -1,8 +1,8 @@
-// IEEE CDC 2026 PWA Service Worker (network-first with offline cache fallback)
-const CACHE_NAME = 'ieee-cdc-2026-v1';
+// IEEE CDC 2026 PWA Service Worker (v2: single-download offline cache + 2.5s Lie-Fi timeout)
+const CACHE_NAME = 'ieee-cdc-2026-v2';
+const APP_SHELL = './index.html';
 const CORE_ASSETS = [
-  './',
-  './index.html',
+  APP_SHELL,
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -32,15 +32,55 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    fetch(req)
-      .then(res => {
+  const isNav = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+  if (isNav) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cachedShell = await cache.match(APP_SHELL);
+      const netPromise = fetch(req).then(res => {
         if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(req, copy)).catch(() => {});
+          cache.put(APP_SHELL, res.clone()).catch(() => {});
+          return res;
         }
-        return res;
-      })
-      .catch(() => caches.match(req).then(hit => hit || caches.match('./index.html')))
-  );
+        return cachedShell || res;
+      });
+      event.waitUntil(netPromise.catch(() => {}));
+
+      if (!cachedShell) {
+        return netPromise;
+      }
+
+      let timer;
+      const timeoutPromise = new Promise(resolve => {
+        timer = setTimeout(() => resolve(cachedShell), 2500);
+      });
+
+      try {
+        const winner = await Promise.race([netPromise, timeoutPromise]);
+        clearTimeout(timer);
+        return winner || cachedShell;
+      } catch (e) {
+        clearTimeout(timer);
+        return cachedShell;
+      }
+    })());
+    return;
+  }
+
+  // Static same-origin assets (manifest, icons): cache-first with background refresh
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(req);
+    const netPromise = fetch(req).then(res => {
+      if (res && res.ok) {
+        cache.put(req, res.clone()).catch(() => {});
+      }
+      return res;
+    });
+    if (cached) {
+      event.waitUntil(netPromise.catch(() => {}));
+      return cached;
+    }
+    return netPromise.catch(() => new Response('', { status: 504 }));
+  })());
 });
