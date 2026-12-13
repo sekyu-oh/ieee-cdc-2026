@@ -758,6 +758,7 @@ details.orig-abs summary:hover { color: var(--text); }
 .mob-bottom-nav { display: none; }
 .mob-tag-toggle { display: none; }
 .cal-mob-days { display: none; }
+.tag-empty-mob { display: none; }
 
 @media (max-width: 1120px) {
   .summary-3col { grid-template-columns: 1fr; gap: 10px; }
@@ -811,16 +812,30 @@ details.orig-abs summary:hover { color: var(--text); }
   }
   .mob-star-dot.show { display: inline-flex; }
 
-  /* Mobile Explorer Filter Bar: scrollable Day/Slot + collapsible Advanced Sheet */
+  /* Mobile Explorer Filter Bar: Row 1 = Days (full width), Row 2 = Time Slots + Filter Toggle (zero horizontal scroll) */
   .filter-bar {
     padding: 6px 10px; gap: 6px; flex-wrap: wrap; align-items: center; width: 100%; max-width: 100vw;
   }
-  .filter-primary {
-    flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    padding-bottom: 1px;
+  .filter-primary { display: contents; }
+  #dayPills {
+    flex: 1 0 100%; width: 100%; display: flex;
   }
-  .filter-primary::-webkit-scrollbar { display: none; }
-  .pop-btn.mob-filter-btn { display: inline-flex; flex-shrink: 0; }
+  #dayPills button {
+    flex: 1 1 0; text-align: center; padding: 4px 2px; font-size: 11px; min-width: 0;
+  }
+  #slotPills {
+    flex: 1 1 0; min-width: 0; display: flex;
+  }
+  #slotPills button {
+    flex: 1 1 0; text-align: center; padding: 4px 2px; font-size: 11px; min-width: 0;
+  }
+  .pop-btn.mob-filter-btn { display: inline-flex; flex-shrink: 0; padding: 4px 8px; }
+  .tag-empty-desk { display: none; }
+  .tag-empty-mob {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: none; background: transparent; padding: 0;
+    font-weight: 700; font-size: 12.5px; color: var(--text); text-align: left;
+  }
   .filter-adv {
     display: none; width: 100%; flex-wrap: wrap; align-items: center; gap: 6px;
     padding-top: 7px; border-top: 1px dashed var(--border);
@@ -2213,7 +2228,7 @@ function renderTagsView() {
         const cat = CAT_BY_ID[t?.cat] || { color: '#00629B', bg: '#EBF5FB' };
         return `<span class="tag-pill" style="background:${cat.bg};color:${cat.color};border-color:${cat.color}44;font-size:12px;padding:2px 9px;" onclick="toggleTagViewItem('${tid}')">#${esc(t?.name || tid)} ✕</span>`;
       }).join(' ')
-    : '<span style="font-weight:700;font-size:13px;">전체 논문 (왼쪽에서 TAG를 선택하세요)</span>';
+    : '<span class="tag-empty-desk" style="font-weight:700;font-size:13px;">전체 논문 (왼쪽에서 TAG를 선택하세요)</span><button type="button" class="tag-empty-mob" onclick="document.getElementById(\'mobTagSbToggle\').click()">전체 논문 <span style="font-weight:500;font-size:11.5px;color:var(--accent);">(위 태그 목록에서 선택)</span></button>';
 
   const hdrActiveCnt = (tagViewDay ? 1 : 0) + (tagViewSlot ? 1 : 0);
   hdrEl.innerHTML = `
