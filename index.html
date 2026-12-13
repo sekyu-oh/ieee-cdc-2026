@@ -240,6 +240,8 @@ mark { background: #FEF08A; color: #0F172A; padding: 0 2px; border-radius: 2px; 
   padding: 4px 6px; border-radius: 5px; font-size: 12px; cursor: pointer;
 }
 .chk-row:hover { background: var(--subtle); }
+.chk-row.room-selected { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+#popRoomMenu { min-width: 230px; max-width: calc(100vw - 16px); }
 .chk-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; }
 .chk-row input { accent-color: var(--accent); margin: 0; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
@@ -1432,7 +1434,12 @@ function toggleStar(pid, ev) {
   if (sp) trackEvent('favorite_toggle', { action: added ? 'add' : 'remove', paper_code: sp.c, total_favorites: stars.size });
   saveStars();
   updateStarHeader();
-  renderCurrentView();
+  if (flt.starOnly && document.querySelector('.nav-tab.active')?.dataset.tab === 'explorer') {
+    applyFilters();
+    renderReader();
+  } else {
+    renderCurrentView();
+  }
   if (wasReaderOpen) {
     const d1 = document.querySelector('#readerContent .orig-abs');
     if (d1) d1.open = true;
@@ -1579,12 +1586,6 @@ function buildFilterControls() {
   const wings = [...wingSet].sort((a,b) => a.localeCompare(b));
   document.getElementById('ttWingSelect').innerHTML = `<option value="">전체 발표장 구역</option>` +
     wings.map(w => `<option value="${esc(w)}">${esc(w)}</option>`).join('');
-
-  // Room popover (apostrophe-safe via data-room)
-  const rooms = [...new Set(CDC_DATA.sessions.map(s => s.r))].sort();
-  const rm = document.getElementById('popRoomMenu');
-  rm.innerHTML = `<div class="chk-row" data-room="" onclick="selectRoomFilter(this.dataset.room)"><b style="color:var(--accent)">전체 발표장 (${rooms.length})</b></div>` +
-    rooms.map(r => `<div class="chk-row" data-room="${esc(r)}" onclick="selectRoomFilter(this.dataset.room)"><span>${esc(r)}</span></div>`).join('');
 }
 
 function setAllTypeFilter(selectAll) {
@@ -1644,6 +1645,7 @@ function openPopover(btnId, menuId) {
   const maxW = menu.classList.contains('pop-tag-wrap') ? 650 : 320;
   menu.style.top = `${rect.bottom + 4}px`;
   menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - maxW))}px`;
+  menu.style.maxHeight = `${Math.max(160, window.innerHeight - rect.bottom - (window.innerWidth <= 859 ? 68 : 16))}px`;
   menu.classList.add('open');
   btn.setAttribute('aria-expanded', 'true');
   pushNavStep();
@@ -1684,11 +1686,39 @@ function updatePopTagMenu(nonTagPapers, finalPapers) {
   if (noteEl) noteEl.textContent = vis < total ? `연관 TAG ${vis}/${total}` : '';
 }
 
+function updatePopRoomMenu(roomFacetPapers) {
+  const rm = document.getElementById('popRoomMenu');
+  if (!rm) return;
+  const counts = {};
+  roomFacetPapers.forEach(p => {
+    if (p.r) counts[p.r] = (counts[p.r] || 0) + 1;
+  });
+  const visibleRooms = Object.keys(counts)
+    .filter(r => counts[r] > 0)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  const allSel = !flt.room ? 'room-selected' : '';
+  const allCntColor = !flt.room ? 'var(--accent)' : 'var(--muted)';
+  const headerHtml = `<div class="chk-row ${allSel}" data-room="" onclick="selectRoomFilter(this.dataset.room)"><b style="color:var(--accent)">전체 발표장 (${visibleRooms.length}곳)</b><span class="mono" style="font-size:11px;color:${allCntColor};">(${roomFacetPapers.length.toLocaleString()}건)</span></div>`;
+  const rowsHtml = visibleRooms.length
+    ? visibleRooms.map(r => {
+        const isSel = flt.room === r;
+        const cntColor = isSel ? 'var(--accent)' : 'var(--muted)';
+        return `<div class="chk-row ${isSel ? 'room-selected' : ''}" data-room="${esc(r)}" onclick="selectRoomFilter(this.dataset.room)"><span>${esc(r)}</span><span class="mono" style="font-size:11px;color:${cntColor};">(${counts[r].toLocaleString()}건)</span></div>`;
+      }).join('')
+    : `<div style="padding:10px 6px;text-align:center;color:var(--muted);font-size:11.5px;">현재 조건에 해당하는 발표장이 없습니다.</div>`;
+
+  rm.innerHTML = headerHtml + rowsHtml;
+}
+
 function applyFilters() {
   syncSearchState(flt.q);
   const selTags = [...flt.tags];
+  const matchTagSel = p => selTags.length === 0 || (flt.tagLogic === 'AND'
+    ? selTags.every(tid => p._tags.includes(tid))
+    : selTags.some(tid => p._tags.includes(tid)));
 
-  const nonTagPapers = CDC_DATA.papers.filter(p => {
+  const baseWithoutRoomOrTag = CDC_DATA.papers.filter(p => {
     if (flt.day && p.d !== flt.day) return false;
     if (flt.slot && p._slot !== flt.slot) return false;
     if (p._isDisc) {
@@ -1699,16 +1729,13 @@ function applyFilters() {
     if (flt.starOnly && !stars.has(p.id)) return false;
     if (flt.majorOnly && !['Plenary Session','HT Session','Tutorial Session'].includes(p.st)) return false;
     if (flt.krOnly && !p._isKr) return false;
-    if (flt.room && p.r !== flt.room) return false;
     if (!matchesSearch(p, currentSearchTerms)) return false;
     return true;
   });
 
-  filteredPapers = selTags.length > 0
-    ? nonTagPapers.filter(p => flt.tagLogic === 'AND'
-        ? selTags.every(tid => p._tags.includes(tid))
-        : selTags.some(tid => p._tags.includes(tid)))
-    : nonTagPapers.slice();
+  const roomFacetPapers = selTags.length > 0 ? baseWithoutRoomOrTag.filter(matchTagSel) : baseWithoutRoomOrTag;
+  const nonTagPapers = flt.room ? baseWithoutRoomOrTag.filter(p => p.r === flt.room) : baseWithoutRoomOrTag;
+  filteredPapers = flt.room ? roomFacetPapers.filter(p => p.r === flt.room) : roomFacetPapers.slice();
 
   if (flt.group) {
     filteredPapers.sort((a,b) => {
@@ -1725,6 +1752,7 @@ function applyFilters() {
   }
 
   updatePopTagMenu(nonTagPapers, filteredPapers);
+  updatePopRoomMenu(roomFacetPapers);
   updatePopLabels();
   renderExplorerList();
 }
@@ -2876,7 +2904,12 @@ function clearAllStars() {
   saveStars();
   updateStarHeader();
   renderFavDrawer();
-  renderCurrentView();
+  if (flt.starOnly && document.querySelector('.nav-tab.active')?.dataset.tab === 'explorer') {
+    applyFilters();
+    renderReader();
+  } else {
+    renderCurrentView();
+  }
   toast('즐겨찾기를 모두 비웠습니다.');
 }
 function foldIcsLine(line) {
